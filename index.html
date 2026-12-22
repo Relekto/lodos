@@ -33,7 +33,7 @@ h1,h2,.big{font-family:Grandstander,Figtree,system-ui,sans-serif;font-weight:900
 @keyframes nudge{to{transform:scale(1.08)}}
 .x{position:absolute;right:3px;bottom:calc(4px + 1.7em);background:#d81e5b;color:#fff;border-radius:99px;font-weight:800;font-size:12px;padding:1px 6px}
 
-.boat{position:absolute;width:calc(var(--u)*.46);height:calc(var(--u)*.46);transform:translate(-50%,-62%);transition:left .18s linear,top .18s linear;z-index:5;pointer-events:none;filter:drop-shadow(0 4px 2px #0006)}
+.boat{--st:.18s;position:absolute;width:calc(var(--u)*.46);height:calc(var(--u)*.46);transform:translate(-50%,-62%);transition:left var(--st) linear,top var(--st) linear;z-index:5;pointer-events:none;filter:drop-shadow(0 4px 2px #0006)}
 .boat svg{width:100%;height:100%;overflow:visible;animation:bob 2.2s ease-in-out infinite alternate}
 .boat.now svg{animation-duration:.7s}
 .boat.sunk{opacity:0;transform:translate(-50%,40%) rotate(50deg);transition:1.2s}
@@ -90,7 +90,7 @@ h1,h2,.big{font-family:Grandstander,Figtree,system-ui,sans-serif;font-weight:900
 #home p{margin:10px 0 18px}
 label{display:block;font-weight:700;margin-bottom:12px}
 label input,label select{display:block;width:100%;margin-top:4px;min-height:46px;border:2px solid #9fc2c0;border-radius:12px;padding:8px 12px;background:#fff;font-size:17px}
-#home .btn{width:100%;margin-top:4px}
+#home .btn{width:100%;margin-top:4px}#home .btn+.btn{margin-top:12px}.row{display:flex;gap:12px}.row label{flex:1}
 #err{color:#c3124c;font-weight:700}
 #lobby ul{list-style:none;margin:0 0 16px;padding:0}#lobby li{display:flex;align-items:center;gap:10px;font-weight:700;padding:5px 0}#lobby li svg{width:34px;height:34px}
 .link{display:flex;gap:6px;margin-bottom:6px}.link input{flex:1;border:2px solid #9fc2c0;border-radius:12px;padding:8px 10px;font-size:15px;background:#fff}.link .btn{width:auto!important;margin:0!important}
@@ -137,9 +137,16 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:46px
  </svg></div>
  <form id="join">
   <h1>Lodos</h1>
-  <p id="lead">Tekneni al, kıyıları dolaş, limanları kap. 2-4 kaptan, online.</p>
+  <p id="lead">Tekneni al, kıyıları dolaş, limanları kap. Arkadaşlarınla online ya da botlara karşı.</p>
   <label>Kaptan adın<input id="name" maxlength="14" autocomplete="off" required></label>
-  <button class="btn" id="go">Oda kur</button>
+  <button class="btn" id="go">Arkadaşınla oyna</button>
+  <button class="btn alt" id="bots" type="button">Botlarla oyna</button>
+  <div id="solo" hidden>
+   <div class="row"><label>Rakip<select id="nbot"><option value="1">1 bot</option><option value="2" selected>2 bot</option><option value="3">3 bot</option></select></label>
+   <label>Seviye<select id="lvl"><option value="kolay">Kolay</option><option value="orta" selected>Orta</option><option value="zor">Zor</option></select></label></div>
+   <label>Oyun süresi<select id="smax"><option value="15">Kısa: 15 tur</option><option value="30" selected>Normal: 30 tur</option><option value="0">Sınırsız: batana kadar</option></select></label>
+   <button class="btn" id="sgo">Başla</button><button class="btn alt" id="sback" type="button">Geri</button>
+  </div>
   <p id="err" role="alert"></p>
   <button class="btn alt" id="fresh" type="button" hidden>Yeni oda kur</button>
  </form>
@@ -156,10 +163,11 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:46px
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="oyun.js"></script>
+<script src="bot.js"></script>
 <script src="oda.js"></script>
 <script>
 {
-const $ = id => document.getElementById(id), sleep = ms => document.hidden ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
+const $ = id => document.getElementById(id), sleep = ms => document.hidden ? Promise.resolve() : new Promise(r => setTimeout(r, ms * pace));
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const fmt = n => n.toLocaleString('tr-TR');
 const PC = ['#ff5a4e', '#ffc21a', '#9b6bff', '#3ddc97'], OC = ['#ffc9c4', '#ffe9a6', '#dccbff', '#bdf3da'];
@@ -197,10 +205,10 @@ $('snd').onclick = () => { mute = !mute; muteLbl(); try { localStorage.lodosMute
 
 // ---------- Bağlantı ----------
 const I = Lodos.INFO, param = new URLSearchParams(location.search).get('oda') || '';
-let S, me = -1, seats = [], room = param.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5), busy = false, q = Promise.resolve(), link = null;
+let S, solo = false, pace = 1, me = -1, seats = [], room = param.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5), busy = false, q = Promise.resolve(), link = null;
 // Her sekme ayrı oyuncu sayılır; sayfa yenilenince aynı koltuğa döner.
 let token; try { token = sessionStorage.lodosToken ??= crypto.getRandomValues(new Uint32Array(4)).join('-'); $('name').value = localStorage.lodosName || ''; } catch { token = String(Math.random()) + Math.random(); }
-if (room) { $('go').textContent = 'Odaya katıl'; $('lead').textContent = `${room} odasına davetlisin. Adını yaz, tekneye atla.`; }
+if (room) { $('bots').hidden = true; $('go').textContent = 'Odaya katıl'; $('lead').textContent = `${room} odasına davetlisin. Adını yaz, tekneye atla.`; }
 const send = m => link?.send(m);
 const net = t => { $('net').hidden = !t; $('net').textContent = t; };
 function onNet(m) {
@@ -213,13 +221,19 @@ function enter() {
   $('go').disabled = true; $('err').textContent = '';
   link = (!room || Oda.saved(room) ? Oda.host : Oda.guest)(room, { name: $('name').value, token }, onNet, net);
 }
+const setup = { bots: 2, level: 'orta', max: 30 };
+function enterSolo() { if (!link) link = Oda.host(Oda.SOLO, { name: $('name').value, token }, onNet, net, setup); }
+const showSolo = on => { $('solo').hidden = !on; $('go').hidden = $('bots').hidden = on; };
+$('bots').onclick = () => { if ($('join').reportValidity()) showSolo(true); };
+$('sback').onclick = () => showSolo(false);
+const menu = () => { Oda.forget(); location.href = location.pathname; };
 $('fresh').onclick = () => location.href = location.pathname;
-$('join').onsubmit = e => { e.preventDefault(); try { localStorage.lodosName = $('name').value; } catch {} tone(1, .01, 'sine', 0, .001); enter(); };
+$('join').onsubmit = e => { e.preventDefault(); try { localStorage.lodosName = $('name').value; } catch {} tone(1, .01, 'sine', 0, .001); if ($('solo').hidden) return enter(); Object.assign(setup, { bots: +$('nbot').value, level: $('lvl').value, max: +$('smax').value }); Oda.forget(); enterSolo(); };
 
 async function recv(m) {
-  room = m.room; me = m.me; seats = m.seats;
-  try { sessionStorage.lodosIn = room; } catch {}
-  history.replaceState(null, '', '?oda=' + room);
+  room = m.room; me = m.me; seats = m.seats; solo = m.solo;
+  if (!solo) { try { sessionStorage.lodosIn = room; } catch {} history.replaceState(null, '', '?oda=' + room); }
+  $('say2').hidden = solo; $('quit').textContent = solo ? 'Menü' : 'Pes et';
   if (!m.s) return lobby();
   $('home').hidden = true; $('mid').hidden = false;
   const was = S && !m.fresh ? `${S.turn}${S.phase}` : '';
@@ -227,6 +241,7 @@ async function recv(m) {
   if (S && m.ev?.length) { busy = true; $('info').hidden = true; controls(); await animate(m.ev); busy = false; }
   S = m.s; render();
   if (S.phase === 'over') { if (was && !was.endsWith('over')) sfx.win(); } else if (S.turn === me && `${S.turn}${S.phase}` !== was) sfx.turn();
+  link?.idle?.();
 }
 
 // ---------- Lobi ----------
@@ -295,6 +310,7 @@ $('how').onclick = () => {
   close(d);
 };
 $('quit').onclick = () => {
+  if (solo) { const d = $('info'), y = el('button', 'btn', 'Evet, menüye dön'); d.replaceChildren(el('h2', '', 'Maçtan çık'), el('p', '', 'Bu maç silinir.')); y.onclick = menu; d.append(y, ' '); return close(d); }
   if (!S || me < 0 || S.phase === 'over' || S.players[me].out) return;
   const d = $('info'), y = el('button', 'btn', 'Evet, pes ediyorum'); d.replaceChildren(el('h2', '', 'Pes mi?'), el('p', '', 'Limanların sahipsiz kalır, oyundan çıkarsın.')); y.onclick = () => { d.hidden = true; send({ a: 'quit' }); }; d.append(y, ' '); close(d);
 };
@@ -303,6 +319,7 @@ $('quit').onclick = () => {
 const face = (d, n) => d.innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => `<i class="${({ 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] })[n].includes(k) ? 'on' : ''}"></i>`).join('');
 const dice = [...document.querySelectorAll('.die')];
 async function animate(ev) {
+  pace = seats[S.turn]?.bot ? .55 : 1; boats.forEach(b => b.style.setProperty('--st', .18 * pace + 's')); // botlar beklemesin diye hızlı
   for (const e of ev) {
     if (e.t === 'dice') {
       sfx.rattle(); dice.forEach(d => d.classList.add('roll'));
@@ -318,7 +335,7 @@ async function animate(ev) {
       S.players[e.p].cash += e.n; players(); const c = $('ps').children[e.p]; c?.append(el('span', 'fl' + (e.n < 0 ? ' neg' : ''), (e.n > 0 ? '+' : '') + fmt(e.n)));
       e.n > 0 ? sfx.gain() : sfx.lose(); await sleep(420);
     } else if (e.t === 'card') {
-      const c = $('card'); c.innerHTML = `<svg viewBox="0 0 80 62" width="96">${ART.bottle}</svg>`; c.append(el('p', '', e.x)); c.hidden = false; sfx.card(); await sleep(2500); c.hidden = true;
+      const c = $('card'); c.innerHTML = `<svg viewBox="0 0 80 62" width="96">${ART.bottle}</svg>`; c.append(el('p', '', e.x)); c.hidden = false; sfx.card(); await sleep(2500 / Math.sqrt(pace)); c.hidden = true;
     } else if (e.t === 'build') { sfx.build(); await sleep(150); } else if (e.t === 'sink') { boats[e.p]?.classList.add('sunk'); sfx.lose(); await sleep(1000); }
   }
   await sleep(250);
@@ -338,7 +355,7 @@ function logs() {
 function players() {
   $('ps').replaceChildren(...S.players.map((p, i) => {
     const d = el('div', 'p' + (i === S.turn && S.phase !== 'over' ? ' now' : '') + (p.out ? ' out' : '')); d.style.setProperty('--pc', PC[i]);
-    d.append(el('b', '', p.name + (i === me ? ' (sen)' : '') + (seats[i] && !seats[i].on ? ' – koptu' : '')), el('div', 'big', fmt(p.cash)), el('small', '', `${p.ports} mülk, ${p.full}/${I.need} kıyı${p.shield ? ', kaçak bayrak' : ''}${p.stuck ? ', demirli' : ''}`)); return d;
+    d.append(el('b', '', p.name + (i === me ? ' (sen)' : seats[i]?.bot ? ' (bot)' : '') + (seats[i] && !seats[i].on ? ' – koptu' : '')), el('div', 'big', fmt(p.cash)), el('small', '', `${p.ports} mülk, ${p.full}/${I.need} kıyı${p.shield ? ', kaçak bayrak' : ''}${p.stuck ? ', demirli' : ''}`)); return d;
   }));
 }
 function btn(txt, sub, m, alt) { const b = el('button', 'btn' + (alt ? ' alt' : ''), txt); if (sub) b.append(el('small', '', sub)); b.onclick = () => { send(m); $('acts').replaceChildren(); }; return b; }
@@ -347,7 +364,7 @@ function controls() {
   if (busy) { $('sub').textContent = ''; return; }
   const p = S.players[S.turn], my = S.turn === me, d = S.pend, left = S.max ? `Tur ${S.round}/${S.max}` : `Tur ${S.round}`;
   document.title = my && S.phase !== 'over' ? 'Sıra sende! Lodos' : 'Lodos';
-  if (S.phase === 'over') { T(`${S.players[S.winner].name} kazandı!`, S.why); if (me === 0) A.append(btn('Tekrar oyna', '', { a: 'start' })); return; }
+  if (S.phase === 'over') { T(`${S.players[S.winner].name} kazandı!`, S.why); if (me === 0) A.append(btn('Tekrar oyna', '', { a: 'start' })); if (solo) { const b = el('button', 'btn alt', 'Ana menü'); b.onclick = menu; A.append(b); } return; }
   if (!my) return T(`Sıra: ${p.name}`, { roll: left, buy: 'Satın almayı düşünüyor', build: 'Limanını büyütecek mi?', takeover: 'Devralmayı düşünüyor', wind: 'Rotasını seçiyor', fest: 'Şenlik yeri seçiyor', debt: 'Borcu için mülk satıyor' }[S.phase]);
   if (S.phase === 'roll') { if (p.stuck) { T('Lodosa takıldın', `Çift atarsan çıkarsın. Kalan bekleme: ${p.stuck} tur.`); A.append(btn('Zar at', '', { a: 'roll' })); if (p.cash >= I.escape) A.append(btn('Römorkör', I.escape + ' altın', { a: 'escape' }, 1)); } else { T('Sıra sende', left); A.append(btn('Zar at', '', { a: 'roll' })); } } else if (S.phase === 'buy' || S.phase === 'build') {
     const t = I.tiles[d.i]; T(S.phase === 'buy' ? `${t.n} sahipsiz` : `${t.n} senin`, S.phase === 'buy' ? 'Ne kadar yatırım yapacaksın?' : 'Büyütmek ister misin?');
@@ -364,7 +381,7 @@ function render() {
 addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(e.target.tagName) && S?.phase === 'roll' && S.turn === me && !busy) { e.preventDefault(); $('acts').firstChild?.click(); } if (e.key === 'Escape') $('info').hidden = true; });
 build();
 let back = false; try { back = room && (Oda.saved(room) || sessionStorage.lodosIn === room); } catch {}
-if (back) enter();
+if (back) enter(); else if (!room && Oda.saved(Oda.SOLO)) enterSolo();
 }
 </script>
 </body>

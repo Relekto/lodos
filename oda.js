@@ -1,20 +1,21 @@
 // Oda ve bağlantı. Oyun, odayı kuranın sekmesinde çalışır; diğerleri ona WebRTC ile doğrudan bağlanır.
 const Oda = (() => {
-  const ID = code => 'lodos-liman-' + code, KEY = 'lodosHost', DEAD = 40000;
+  const ID = code => 'lodos-liman-' + code, KEY = 'lodosHost', SOLO = '*solo', DEAD = 40000;
   const clean = (x, n) => String(x ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
   const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPRSTUVYZ'[b % 20]).join('');
   const saved = code => { try { const d = JSON.parse(sessionStorage[KEY] || 'null'); return d?.code === code ? d : null; } catch { return null; } };
 
-  function host(code, who, recv, status) {
-    const R = (code && saved(code)) || { code: newCode(), seats: [], G: null };
+  // solo: { bots, level, max } verilirse internete hiç çıkmadan botlarla oynanır
+  function host(code, who, recv, status, solo) {
+    const R = (code && saved(code)) || { code: solo ? SOLO : newCode(), seats: [], G: null, solo };
     if (R.G) R.G.rnd = Math.random;
     const clients = new Set();
     const self = { send: o => { const m = JSON.parse(JSON.stringify(o)); queueMicrotask(() => recv(m)); } };
 
     function cast(extra) {
       try { sessionStorage[KEY] = JSON.stringify(R); } catch {}
-      const seats = R.seats.map(s => ({ name: s.name, on: [...clients].some(c => c.token === s.token) })), s = R.G && Lodos.view(R.G);
-      for (const c of clients) c.send({ room: R.code, seats, me: R.seats.findIndex(x => x.token === c.token), s, ...extra });
+      const seats = R.seats.map(s => ({ name: s.name, bot: s.bot, on: s.bot || [...clients].some(c => c.token === s.token) })), s = R.G && Lodos.view(R.G);
+      for (const c of clients) c.send({ room: R.code, solo: !!R.solo, seats, me: R.seats.findIndex(x => x.token === c.token), s, ...extra });
     }
     function leave(c) {
       if (!clients.delete(c)) return;
@@ -42,7 +43,27 @@ const Oda = (() => {
         return cast({ fresh: true });
       }
       if (m.a === 'chat') { const x = clean(m.x, 120); if (x) for (const k of clients) k.send({ chat: { name: R.seats[me].name, x } }); return; }
-      if (R.G && Lodos.act(R.G, me, m)) cast({ ev: R.G.ev });
+      if (R.G) play(me, m);
+    }
+    function play(p, m) {
+      if (!Lodos.act(R.G, p, m)) return false;
+      if (R.solo && R.G.players[0].out) Lodos.stop(R.G, 'Senin tekne battı.');
+      cast({ ev: R.G.ev });
+      return true;
+    }
+    // Ekrandaki animasyon bitince çağrılır; sıra bottaysa oynatır.
+    let think;
+    function idle() {
+      clearTimeout(think);
+      const G = R.G;
+      if (!G || G.phase === 'over' || !R.seats[G.turn].bot) return;
+      think = setTimeout(() => play(G.turn, Bot.decide(G, G.turn, R.solo.level)) || play(G.turn, { a: 'pass' }), 450);
+    }
+    if (R.solo) {
+      if (!R.seats.length) R.seats = [{ token: clean(who.token, 60), name: clean(who.name, 14) || 'Kaptan' }, ...Bot.NAMES.slice(0, R.solo.bots).map(name => ({ token: 'bot-' + name, name, bot: true }))];
+      onMsg(self, { a: 'join', ...who });
+      if (!R.G) onMsg(self, { a: 'start', max: R.solo.max });
+      return { send: m => onMsg(self, m), idle };
     }
 
     let peer;
@@ -99,5 +120,6 @@ const Oda = (() => {
     addEventListener('pagehide', () => { stop = true; peer?.destroy(); });
     return { send: m => { if (conn?.open) conn.send(m); } };
   }
-  return { host, guest, saved };
+  const forget = () => { try { sessionStorage.removeItem(KEY); } catch {} };
+  return { host, guest, saved, forget, SOLO };
 })();

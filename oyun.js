@@ -249,6 +249,9 @@ const INFO = {
   regions: REGIONS, levels: LEVELS, salary: SALARY, escape: ESCAPE, need: NEED,
 };
 
-return { newGame, act, view, INFO, TILES, worth };
+// Solo oyunda insan batınca maçı bitir
+const stop = (G, why) => { const alive = G.players.map((_, i) => i).filter(i => !G.players[i].out).sort((a, b) => worth(G, b) - worth(G, a)); if (G.phase !== 'over') finish(G, alive[0], why); };
+
+return { newGame, act, view, stop, INFO, TILES, worth, kit: { TILES, rent, worth, mine, group, fullBy, saleValue } };
 })();
 if (typeof module !== 'undefined') module.exports = Lodos;
